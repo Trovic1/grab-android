@@ -17,6 +17,10 @@ object Prefs {
     fun mode(c: Context): String = p(c).getString("mode", Mode.VIDEO) ?: Mode.VIDEO
     fun setMode(c: Context, m: String) = p(c).edit().putString("mode", m).apply()
 
+    /** Skip links that aren't a video/audio post (auto-download, tile, Share). On by default. */
+    fun mediaOnly(c: Context) = p(c).getBoolean("media_only", true)
+    fun setMediaOnly(c: Context, on: Boolean) = p(c).edit().putBoolean("media_only", on).apply()
+
     fun lastEngineUpdate(c: Context) = p(c).getLong("engine_update", 0L)
     fun setLastEngineUpdate(c: Context, t: Long) = p(c).edit().putLong("engine_update", t).apply()
 }

@@ -87,6 +87,10 @@ class MainActivity : AppCompatActivity() {
         auto.isChecked = Prefs.autoGrab(this)
         auto.setOnCheckedChangeListener { _, on -> Prefs.setAutoGrab(this, on) }
 
+        val mediaOnly = findViewById<MaterialSwitch>(R.id.mediaOnlySwitch)
+        mediaOnly.isChecked = Prefs.mediaOnly(this)
+        mediaOnly.setOnCheckedChangeListener { _, on -> Prefs.setMediaOnly(this, on) }
+
         findViewById<Button>(R.id.updateBtn).setOnClickListener { btn ->
             btn.isEnabled = false
             toast("Updating… this takes a few seconds")
@@ -135,9 +139,24 @@ class MainActivity : AppCompatActivity() {
         val url = Links.find(Links.readClipboard(this)) ?: return
         if (url == Prefs.lastHandled(this)) return
         if (Prefs.autoGrab(this)) {
-            start(url)
-            val what = if (Prefs.mode(this) == Mode.AUDIO) "Saving MP3 from copied link" else "Downloading copied link"
-            Snackbar.make(findViewById(R.id.root), what, Snackbar.LENGTH_SHORT).show()
+            val root = findViewById<View>(R.id.root)
+            when (Links.gate(this, url)) {
+                LinkFilter.Verdict.NOT_MEDIA -> {
+                    Prefs.markHandled(this, url)
+                    Snackbar.make(root, "Copied link isn't a video or audio post — skipped", Snackbar.LENGTH_LONG)
+                        .setAction("Grab anyway") { start(url) }
+                        .show()
+                }
+                LinkFilter.Verdict.UNKNOWN -> {
+                    start(url, checkFirst = true)
+                    Snackbar.make(root, "Checking copied link…", Snackbar.LENGTH_SHORT).show()
+                }
+                LinkFilter.Verdict.MEDIA -> {
+                    start(url)
+                    val what = if (Prefs.mode(this) == Mode.AUDIO) "Saving MP3 from copied link" else "Downloading copied link"
+                    Snackbar.make(root, what, Snackbar.LENGTH_SHORT).show()
+                }
+            }
         } else {
             pendingClip = url
             clipText.text = Links.short(url)
@@ -158,8 +177,8 @@ class MainActivity : AppCompatActivity() {
         urlInput.setText("")
     }
 
-    private fun start(url: String, mode: String = Prefs.mode(this)) {
-        Links.enqueue(this, url, mode)
+    private fun start(url: String, mode: String = Prefs.mode(this), checkFirst: Boolean = false) {
+        Links.enqueue(this, url, mode, checkFirst)
         clipCard.visibility = View.GONE
         render()
     }
@@ -185,8 +204,9 @@ class MainActivity : AppCompatActivity() {
             val pct = info?.progress?.getInt(DownloadWorker.KEY_PROGRESS, -1) ?: -1
             val status = when (state) {
                 "running" -> if (pct >= 0) "Downloading $pct%" else "Downloading…"
-                "queued" -> "Waiting for network…"
+                "queued" -> e.message.ifEmpty { "Waiting for network…" }
                 "done" -> "✓ ${e.message}"
+                "skipped" -> "⊘ Skipped · ${e.message}"
                 else -> "✕ ${e.message}"
             }
             row.findViewById<TextView>(R.id.status).text =
@@ -213,8 +233,8 @@ class MainActivity : AppCompatActivity() {
                 return
             } catch (_: ActivityNotFoundException) { }
         }
-        if (state == "failed") {
-            start(e.url, e.mode)
+        if (state == "failed" || state == "skipped") {
+            start(e.url, e.mode) // a tap means "try it anyway"
             toast("Retrying")
         }
     }

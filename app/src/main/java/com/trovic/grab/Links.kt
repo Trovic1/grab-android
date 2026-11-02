@@ -25,17 +25,29 @@ object Links {
         null
     }
 
+    /**
+     * For links Grab didn't get from the Download button: MEDIA = go, NOT_MEDIA = skip,
+     * UNKNOWN = queue it but let the worker check the link first.
+     */
+    fun gate(ctx: Context, url: String): LinkFilter.Verdict =
+        if (!Prefs.mediaOnly(ctx)) LinkFilter.Verdict.MEDIA else LinkFilter.quick(url)
+
     /** Queue a download in the background. Same link twice at once is ignored. */
-    fun enqueue(ctx: Context, url: String, mode: String = Mode.VIDEO) {
+    fun enqueue(ctx: Context, url: String, mode: String = Mode.VIDEO, checkFirst: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setInputData(workDataOf(DownloadWorker.KEY_URL to url, DownloadWorker.KEY_MODE to mode))
+            .setInputData(workDataOf(
+                DownloadWorker.KEY_URL to url, DownloadWorker.KEY_MODE to mode, DownloadWorker.KEY_CHECK to checkFirst,
+            ))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag(DownloadWorker.TAG)
             .build()
         History.put(
             ctx,
-            History.Entry(request.id.toString(), url, "queued", "Waiting…", System.currentTimeMillis(), null, null, mode),
+            History.Entry(
+                request.id.toString(), url, "queued", if (checkFirst) "Checking link…" else "Waiting…",
+                System.currentTimeMillis(), null, null, mode,
+            ),
         )
         WorkManager.getInstance(ctx).enqueueUniqueWork("dl:$mode:$url", ExistingWorkPolicy.KEEP, request)
         Prefs.markHandled(ctx, url)

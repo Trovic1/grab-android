@@ -50,11 +50,19 @@ class GrabActivity : AppCompatActivity() {
         val url = Links.find(text)
         if (url == null) {
             Toast.makeText(this, "No link found", Toast.LENGTH_SHORT).show()
-        } else {
-            val m = mode
-            Links.enqueue(this, url, m)
-            val what = if (m == Mode.AUDIO) "Grabbing MP3 from" else "Grabbing"
-            Toast.makeText(this, "$what ${Links.short(url)}", Toast.LENGTH_SHORT).show()
+        } else when (Links.gate(this, url)) {
+            LinkFilter.Verdict.NOT_MEDIA ->
+                Toast.makeText(this, "Skipped — that link isn't a video or audio post", Toast.LENGTH_LONG).show()
+            LinkFilter.Verdict.UNKNOWN -> {
+                Links.enqueue(this, url, mode, checkFirst = true)
+                Toast.makeText(this, "Checking ${Links.short(url)}…", Toast.LENGTH_SHORT).show()
+            }
+            LinkFilter.Verdict.MEDIA -> {
+                val m = mode
+                Links.enqueue(this, url, m)
+                val what = if (m == Mode.AUDIO) "Grabbing MP3 from" else "Grabbing"
+                Toast.makeText(this, "$what ${Links.short(url)}", Toast.LENGTH_SHORT).show()
+            }
         }
         finish()
     }

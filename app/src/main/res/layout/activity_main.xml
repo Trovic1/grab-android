@@ -138,6 +138,12 @@
             android:layout_marginTop="12dp"
             android:text="Auto-download copied links when I open Grab" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/mediaOnlySwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Only grab video &amp; audio links (skip other links)" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

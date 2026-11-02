@@ -8,12 +8,15 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     companion object {
         const val KEY_URL = "url"
         const val KEY_MODE = "mode"
+        const val KEY_CHECK = "check_first"
         const val KEY_PROGRESS = "progress"
         const val TAG = "grab"
     }
@@ -35,6 +38,15 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val ctx = applicationContext
         if (url.isEmpty()) return Result.failure()
         val historyId = id.toString()
+
+        // Unknown site: make sure the link is really a video/audio before downloading anything.
+        if (inputData.getBoolean(KEY_CHECK, false)) {
+            val ok = withContext(Dispatchers.IO) { LinkFilter.probe(url) }
+            if (!ok) {
+                History.update(ctx, historyId) { it.copy(state = "skipped", message = "Not a video or audio link") }
+                return Result.success()
+            }
+        }
 
         // Keeps the download alive if you leave the app. Allowed to fail (e.g. started from background).
         runCatching { setForeground(foreground(null)) }
