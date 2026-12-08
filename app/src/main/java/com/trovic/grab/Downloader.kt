@@ -43,8 +43,17 @@ object Downloader {
         }
     }
 
-    suspend fun download(ctx: Context, url: String, audio: Boolean, onProgress: (Int?) -> Unit): List<Saved> =
+    /** Stops a running yt-dlp (used when the internet drops mid-download). */
+    fun stop(processId: String) {
+        runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+    }
+
+    suspend fun download(
+        ctx: Context, url: String, mode: String, name: String?, processId: String, onProgress: (Int?) -> Unit,
+    ): List<Saved> =
         withContext(Dispatchers.IO) {
+            val audio = mode == Mode.AUDIO
+            val gif = mode == Mode.GIF
             lock.withLock { initIfNeeded(ctx) }
             if (System.currentTimeMillis() - Prefs.lastEngineUpdate(ctx) > AUTO_UPDATE_EVERY_MS) {
                 runCatching { update(ctx) }
@@ -53,38 +62,62 @@ object Downloader {
             val tmp = File(ctx.cacheDir, "dl_" + System.nanoTime()).apply { mkdirs() }
             try {
                 var firstError: Throwable? = null
-                var files = runCatching { ytdlp(ctx, url, tmp, audio, onProgress) }
+                var files = runCatching { ytdlp(ctx, url, tmp, mode, processId, onProgress) }
                     .onFailure { firstError = it }.getOrDefault(emptyList())
 
-                if (files.isEmpty() && !audio) {
+                if (files.isEmpty() && mode == Mode.VIDEO) {
                     // Picture-only posts: grab the preview image instead (no sound to extract, so not for MP3).
                     onProgress(null)
                     files = runCatching { Fallback.fetch(url, tmp) }.getOrDefault(emptyList())
                 }
-                if (files.isEmpty() && !updatedThisRun) {
+                if (files.isEmpty() && !updatedThisRun && Links.isOnline(ctx)) {
                     // Maybe the site changed: update yt-dlp once and try again.
                     runCatching { update(ctx) }
-                    files = runCatching { ytdlp(ctx, url, tmp, audio, onProgress) }
+                    files = runCatching { ytdlp(ctx, url, tmp, mode, processId, onProgress) }
                         .onFailure { firstError = it }.getOrDefault(emptyList())
                 }
                 if (files.isEmpty()) throw firstError ?: IllegalStateException(
-                    if (audio) "No video with sound found at this link" else "No video or picture found at this link"
+                    when {
+                        audio -> "No video with sound found at this link"
+                        gif -> "No video found at this link to turn into a GIF"
+                        else -> "No video or picture found at this link"
+                    }
                 )
 
-                files.sortedBy { it.name }.map { Gallery.save(ctx, it) }
+                val sorted = files.sortedBy { it.name }
+                sorted.mapIndexed { i, f ->
+                    val wanted = name?.let { if (sorted.size > 1) "$it (${i + 1})" else it }
+                    Gallery.save(ctx, f, wanted)
+                }
             } finally {
                 tmp.deleteRecursively()
             }
         }
 
-    private fun ytdlp(ctx: Context, url: String, dir: File, audio: Boolean, onProgress: (Int?) -> Unit): List<File> {
+    private fun ytdlp(
+        ctx: Context, url: String, dir: File, mode: String, processId: String, onProgress: (Int?) -> Unit,
+    ): List<File> {
+        val audio = mode == Mode.AUDIO
         dir.listFiles()?.forEach { it.deleteRecursively() }
         val request = YoutubeDLRequest(url).apply {
             addOption("--restrict-filenames")
             addOption("--no-mtime")
             addOption("--no-playlist")
             addOption("--retries", "3")
-            if (audio) {
+            // Give up on a dead connection instead of waiting forever.
+            addOption("--socket-timeout", "15")
+            if (mode == Mode.GIF) {
+                // No sound in a GIF, so one video stream is enough. Then a two-pass palette for clean colours;
+                // 480px wide at 15 fps and at most 30 seconds keeps it under X's 15 MB GIF limit.
+                addOption("-o", dir.absolutePath + "/%(extractor_key)s_%(id)s.%(ext)s")
+                addOption("-f", "bv*[height<=720][vcodec^=avc]/bv*[height<=720]/b[height<=720]/bv*/b")
+                addOption("--recode-video", "gif")
+                addOption(
+                    "--ppa",
+                    "VideoConvertor+ffmpeg_o:-an -t 30 -vf \"fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];" +
+                        "[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4\" -loop 0",
+                )
+            } else if (audio) {
                 // Best audio track, converted to a 320 kbps-class MP3 named after the video title.
                 addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                 addOption("-f", "ba/b")
@@ -102,7 +135,7 @@ object Downloader {
             if (cookies.exists()) addOption("--cookies", cookies.absolutePath)
         }
         var last = -1
-        YoutubeDL.getInstance().execute(request, null) { progress, _, _ ->
+        YoutubeDL.getInstance().execute(request, processId) { progress, _, _ ->
             val pct = progress.toInt()
             if (pct in 0..100 && pct != last) {
                 last = pct
@@ -112,6 +145,7 @@ object Downloader {
         return dir.listFiles()
             ?.filter { it.isFile && it.length() > 0 && it.extension !in setOf("part", "ytdl", "json", "txt") }
             ?.filter { !audio || it.extension.equals("mp3", ignoreCase = true) }
+            ?.filter { mode != Mode.GIF || it.extension.equals("gif", ignoreCase = true) }
             .orEmpty()
     }
 

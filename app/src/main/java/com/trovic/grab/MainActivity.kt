@@ -1,7 +1,6 @@
 package com.trovic.grab
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,6 +11,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -23,6 +23,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.snackbar.Snackbar
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var urlInput: TextInputEditText
+    private lateinit var nameInput: TextInputEditText
     private lateinit var clipCard: MaterialCardView
     private lateinit var clipText: TextView
     private lateinit var historyList: LinearLayout
@@ -58,6 +60,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         urlInput = findViewById(R.id.urlInput)
+        nameInput = findViewById(R.id.saveAsInput)
         clipCard = findViewById(R.id.clipCard)
         clipText = findViewById(R.id.clipText)
         historyList = findViewById(R.id.historyList)
@@ -69,6 +72,9 @@ class MainActivity : AppCompatActivity() {
         urlInput.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_GO) { downloadTyped(); true } else false
         }
+        nameInput.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_GO) { downloadTyped(); true } else false
+        }
         findViewById<Button>(R.id.pasteBtn).setOnClickListener {
             Links.readClipboard(this)?.let { urlInput.setText(Links.find(it) ?: it) }
         }
@@ -78,10 +84,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val modeGroup = findViewById<MaterialButtonToggleGroup>(R.id.modeGroup)
-        modeGroup.check(if (Prefs.mode(this) == Mode.AUDIO) R.id.modeAudio else R.id.modeVideo)
+        modeGroup.check(when (Prefs.mode(this)) {
+            Mode.AUDIO -> R.id.modeAudio
+            Mode.GIF -> R.id.modeGif
+            else -> R.id.modeVideo
+        })
         modeGroup.addOnButtonCheckedListener { _, id, checked ->
-            if (checked) Prefs.setMode(this, if (id == R.id.modeAudio) Mode.AUDIO else Mode.VIDEO)
+            if (checked) Prefs.setMode(this, when (id) {
+                R.id.modeAudio -> Mode.AUDIO
+                R.id.modeGif -> Mode.GIF
+                else -> Mode.VIDEO
+            })
         }
+
+        val askName = findViewById<MaterialSwitch>(R.id.askNameSwitch)
+        askName.isChecked = Prefs.askName(this)
+        askName.setOnCheckedChangeListener { _, on -> Prefs.setAskName(this, on) }
 
         val auto = findViewById<MaterialSwitch>(R.id.autoSwitch)
         auto.isChecked = Prefs.autoGrab(this)
@@ -148,13 +166,19 @@ class MainActivity : AppCompatActivity() {
                         .show()
                 }
                 LinkFilter.Verdict.UNKNOWN -> {
-                    start(url, checkFirst = true)
-                    Snackbar.make(root, "Checking copied link…", Snackbar.LENGTH_SHORT).show()
+                    if (start(url, checkFirst = true)) {
+                        Snackbar.make(root, "Checking copied link…", Snackbar.LENGTH_SHORT).show()
+                    }
                 }
                 LinkFilter.Verdict.MEDIA -> {
-                    start(url)
-                    val what = if (Prefs.mode(this) == Mode.AUDIO) "Saving MP3 from copied link" else "Downloading copied link"
-                    Snackbar.make(root, what, Snackbar.LENGTH_SHORT).show()
+                    if (start(url)) {
+                        val what = when (Prefs.mode(this)) {
+                            Mode.AUDIO -> "Saving MP3 from copied link"
+                            Mode.GIF -> "Making a GIF from copied link"
+                            else -> "Downloading copied link"
+                        }
+                        Snackbar.make(root, what, Snackbar.LENGTH_SHORT).show()
+                    }
                 }
             }
         } else {
@@ -173,14 +197,21 @@ class MainActivity : AppCompatActivity() {
     private fun downloadTyped() {
         val url = Links.find(urlInput.text)
         if (url == null) { toast("That doesn't look like a link"); return }
-        start(url)
-        urlInput.setText("")
+        if (start(url, name = Links.cleanName(nameInput.text))) {
+            urlInput.setText("")
+            nameInput.setText("")
+        }
     }
 
-    private fun start(url: String, mode: String = Prefs.mode(this), checkFirst: Boolean = false) {
-        Links.enqueue(this, url, mode, checkFirst)
+    /** Returns false when there's no internet (then nothing is queued and we say so right away). */
+    private fun start(
+        url: String, mode: String = Prefs.mode(this), checkFirst: Boolean = false, name: String? = null,
+    ): Boolean {
+        val ok = Links.enqueue(this, url, mode, checkFirst, name)
         clipCard.visibility = View.GONE
+        if (!ok) Snackbar.make(findViewById(R.id.root), "No internet. Connect, then try again.", Snackbar.LENGTH_LONG).show()
         render()
+        return ok
     }
 
     private fun render() {
@@ -192,8 +223,11 @@ class MainActivity : AppCompatActivity() {
             val row = inflater.inflate(R.layout.item_history, historyList, false)
             val info = workInfos[e.id]
             val bar = row.findViewById<LinearProgressIndicator>(R.id.progress)
-            row.findViewById<TextView>(R.id.title).text =
-                (if (e.mode == Mode.AUDIO) "♪ MP3 · " else "") + Links.short(e.url)
+            row.findViewById<TextView>(R.id.title).text = when (e.mode) {
+                Mode.AUDIO -> "♪ MP3 · "
+                Mode.GIF -> "GIF · "
+                else -> ""
+            } + (e.name?.substringBeforeLast('.') ?: Links.short(e.url))
 
             // If the app was killed mid-download, WorkManager knows the real state.
             val state = when {
@@ -217,25 +251,67 @@ class MainActivity : AppCompatActivity() {
                 bar.isIndeterminate = pct < 0
                 if (pct >= 0) bar.setProgressCompat(pct, true)
             }
+            bindThumb(row, e, state)
             row.setOnClickListener { openEntry(e, state) }
             historyList.addView(row)
         }
     }
 
+    /** Shows a frame of the saved video / the picture / a music note next to each finished download. */
+    private fun bindThumb(row: View, e: History.Entry, state: String) {
+        val box = row.findViewById<View>(R.id.thumbBox)
+        val thumb = row.findViewById<ShapeableImageView>(R.id.thumb)
+        val play = row.findViewById<ImageView>(R.id.playBadge)
+        val gifBadge = row.findViewById<TextView>(R.id.gifBadge)
+        val uri = e.uri
+        val mime = e.mime.orEmpty()
+        if (state != "done" || uri == null) {
+            // Not saved yet (or failed): small icon for the kind of download.
+            thumb.scaleType = ImageView.ScaleType.CENTER
+            thumb.setImageResource(if (e.mode == Mode.AUDIO) R.drawable.ic_music else if (e.mode == Mode.GIF) R.drawable.ic_gif else R.drawable.ic_grab)
+            thumb.setColorFilter(getColor(R.color.grab_accent))
+            return
+        }
+        gifBadge.visibility = if (mime == "image/gif") View.VISIBLE else View.GONE
+        play.visibility = if (mime.startsWith("video")) View.VISIBLE else View.GONE
+        if (mime.startsWith("audio")) {
+            thumb.scaleType = ImageView.ScaleType.CENTER
+            thumb.setImageResource(R.drawable.ic_music)
+            thumb.setColorFilter(getColor(R.color.grab_accent))
+            return
+        }
+        thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+        thumb.clearColorFilter()
+        val hit = Preview.cached(uri)
+        if (hit != null) { thumb.setImageBitmap(hit); return }
+        box.tag = uri
+        lifecycleScope.launch {
+            val bmp = Preview.thumbnail(this@MainActivity, uri, mime)
+            if (box.tag != uri) return@launch
+            if (bmp != null) thumb.setImageBitmap(bmp)
+            else { // file deleted from the Gallery
+                play.visibility = View.GONE
+                thumb.scaleType = ImageView.ScaleType.CENTER
+                thumb.setImageResource(R.drawable.ic_grab)
+                thumb.setColorFilter(getColor(R.color.grab_accent))
+            }
+        }
+    }
+
     private fun openEntry(e: History.Entry, state: String) {
         val uri = e.uri
-        if (state == "done" && uri != null && uri.startsWith("content")) {
-            try {
-                startActivity(
-                    Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), e.mime)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                )
-                return
-            } catch (_: ActivityNotFoundException) { }
+        if (state == "done" && uri != null) {
+            if (Preview.isMissing(uri)) {
+                toast("That file was moved or deleted from your Gallery")
+            } else if (uri.startsWith("content")) {
+                Preview.show(this, e)
+            } else {
+                Preview.open(this, Uri.parse(uri), e.mime ?: "*/*")
+            }
+            return
         }
         if (state == "failed" || state == "skipped") {
-            start(e.url, e.mode) // a tap means "try it anyway"
-            toast("Retrying")
+            if (start(e.url, e.mode, name = e.name?.substringBeforeLast('.'))) toast("Retrying") // a tap means "try it anyway"
         }
     }
 

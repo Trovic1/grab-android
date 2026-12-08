@@ -29,10 +29,15 @@ object Notifs {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun progress(ctx: Context, text: String, percent: Int?): Notification =
+    fun progress(ctx: Context, text: String, percent: Int?, mode: String = Mode.VIDEO): Notification =
         NotificationCompat.Builder(ctx, CH_PROGRESS)
             .setSmallIcon(R.drawable.ic_grab)
-            .setContentTitle(if (percent == null) "Grabbing…" else "Downloading $percent%")
+            .setContentTitle(when {
+                percent == null -> "Grabbing…"
+                percent >= 100 && mode == Mode.GIF -> "Making GIF…"
+                percent >= 100 && mode == Mode.AUDIO -> "Making MP3…"
+                else -> "Downloading $percent%"
+            })
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -53,6 +58,7 @@ object Notifs {
         val title = when {
             audio -> "MP3 saved to Music"
             saved.size > 1 -> "${saved.size} files saved to Gallery"
+            first.mime == "image/gif" -> "GIF saved to Gallery"
             first.mime.startsWith("video") -> "Video saved to Gallery"
             else -> "Picture saved to Gallery"
         }
@@ -64,6 +70,34 @@ object Notifs {
                 .setContentText(if (audio) first.name.substringBeforeLast('.') else "Tap to open")
                 .setAutoCancel(true)
                 .setContentIntent(tap)
+                .apply {
+                    if (first.uri.scheme == "content") {
+                        // Share straight to X, WhatsApp… (handy for GIFs).
+                        val share = Intent.createChooser(shareIntent(first.uri, first.mime), "Share")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        addAction(0, "Share", PendingIntent.getActivity(
+                            ctx, id + 7, share, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ))
+                    }
+                }
+                .build(),
+        )
+    }
+
+    fun shareIntent(uri: android.net.Uri, mime: String): Intent =
+        Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    fun noInternet(ctx: Context, id: Int, url: String) {
+        post(
+            ctx, id,
+            NotificationCompat.Builder(ctx, CH_DONE)
+                .setSmallIcon(R.drawable.ic_grab)
+                .setContentTitle("No internet")
+                .setContentText("Connect, then open Grab and tap the link to retry")
+                .setSubText(Links.short(url))
+                .setAutoCancel(true)
+                .setContentIntent(openApp(ctx))
                 .build(),
         )
     }

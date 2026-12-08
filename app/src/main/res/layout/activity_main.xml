@@ -23,7 +23,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            android:text="Copy or share a link from any app. Grab saves the video or picture to your Gallery, or just the sound as an MP3."
+            android:text="Copy or share a link from any app. Grab saves the video or picture to your Gallery, just the sound as an MP3, or a GIF you can post on X. Tap anything in Recent to preview it."
             android:textAppearance="?attr/textAppearanceBodyMedium" />
 
         <!-- Shown when a copied link is found and auto-download is off -->
@@ -79,6 +79,24 @@
                 android:inputType="textUri" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/saveAsLayout"
+            style="?attr/textInputOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Save as (optional file name)"
+            app:endIconMode="clear_text">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/saveAsInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:imeOptions="actionGo"
+                android:inputType="textCapSentences"
+                android:maxLength="80" />
+        </com.google.android.material.textfield.TextInputLayout>
+
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/modeGroup"
             android:layout_width="match_parent"
@@ -93,7 +111,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Video / picture"
+                android:text="Video"
                 app:icon="@drawable/ic_grab"
                 app:iconTint="?attr/colorPrimary" />
 
@@ -103,8 +121,18 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="MP3 audio"
+                android:text="MP3"
                 app:icon="@drawable/ic_music"
+                app:iconTint="?attr/colorPrimary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeGif"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="GIF"
+                app:icon="@drawable/ic_gif"
                 app:iconTint="?attr/colorPrimary" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -144,6 +172,12 @@
             android:layout_height="wrap_content"
             android:text="Only grab video &amp; audio links (skip other links)" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/askNameSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ask for a file name when I share a link to Grab" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -156,7 +190,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:lineSpacingMultiplier="1.2"
-            android:text="• In any app, tap Share → Grab.\n• Want just the sound? Share → “Grab MP3” saves it to Music.\n• Or copy a link, pull down Quick Settings and tap the “Grab copied link” or “Grab copied audio” tile (add them once via the pencil icon).\n• Or select a link in any text and choose Grab from the menu." />
+            android:text="• In any app, tap Share → Grab.\n• Want just the sound? Share → “Grab MP3” saves it to Music.\n• Want a GIF for X? Share → “Grab GIF”. Tap it in Recent, then Share → X.\n• Or copy a link, pull down Quick Settings and tap the “Grab copied link” or “Grab copied audio” tile (add them once via the pencil icon).\n• Or select a link in any text and choose Grab from the menu." />
 
         <TextView
             android:layout_width="wrap_content"

@@ -21,6 +21,10 @@ object Prefs {
     fun mediaOnly(c: Context) = p(c).getBoolean("media_only", true)
     fun setMediaOnly(c: Context, on: Boolean) = p(c).edit().putBoolean("media_only", on).apply()
 
+    /** Show a "Save as" box when a link is shared to Grab from another app. Off by default (sharing stays one tap). */
+    fun askName(c: Context) = p(c).getBoolean("ask_name", false)
+    fun setAskName(c: Context, on: Boolean) = p(c).edit().putBoolean("ask_name", on).apply()
+
     fun lastEngineUpdate(c: Context) = p(c).getLong("engine_update", 0L)
     fun setLastEngineUpdate(c: Context, t: Long) = p(c).edit().putLong("engine_update", t).apply()
 }
@@ -28,6 +32,7 @@ object Prefs {
 object Mode {
     const val VIDEO = "video" // video or picture, as posted
     const val AUDIO = "audio" // MP3 of the video's sound
+    const val GIF = "gif"     // video turned into a GIF (posts as a GIF on X)
 }
 
 /** Small list of recent downloads, stored as JSON in preferences. */
@@ -41,6 +46,7 @@ object History {
         val uri: String?,
         val mime: String?,
         val mode: String = Mode.VIDEO,
+        val name: String? = null, // file name it was saved as
     )
 
     private const val MAX = 40
@@ -56,6 +62,7 @@ object History {
                 o.optString("message"), o.getLong("time"),
                 o.optString("uri").ifEmpty { null }, o.optString("mime").ifEmpty { null },
                 o.optString("mode").ifEmpty { Mode.VIDEO },
+                o.optString("name").ifEmpty { null },
             )
         }
     }
@@ -69,7 +76,7 @@ object History {
             arr.put(JSONObject().apply {
                 put("id", it.id); put("url", it.url); put("state", it.state)
                 put("message", it.message); put("time", it.time)
-                put("uri", it.uri ?: ""); put("mime", it.mime ?: ""); put("mode", it.mode)
+                put("uri", it.uri ?: ""); put("mime", it.mime ?: ""); put("mode", it.mode); put("name", it.name ?: "")
             })
         }
         p(c).edit().putString("items", arr.toString()).apply()
