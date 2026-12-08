@@ -41,10 +41,11 @@ object Preview {
         cache.get(uri)?.let { return@withContext it }
         if (uri in missing || mime?.startsWith("audio") == true) return@withContext null
         val u = Uri.parse(uri)
-        val bmp = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && u.scheme == "content") {
-                ctx.contentResolver.loadThumbnail(u, Size(256, 256), null)
-            } else if (mime?.startsWith("video") == true) {
+        // Try the Gallery's own thumbnail first, then read a frame / the picture ourselves.
+        val bmp = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && u.scheme == "content") {
+            runCatching { ctx.contentResolver.loadThumbnail(u, Size(256, 256), null) }.getOrNull()
+        } else null) ?: runCatching {
+            if (mime?.startsWith("video") == true) {
                 MediaMetadataRetriever().run {
                     try { setDataSource(ctx, u); getFrameAtTime(0)?.let { scaled(it) } } finally { release() }
                 }

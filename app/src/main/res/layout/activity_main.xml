@@ -190,7 +190,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:lineSpacingMultiplier="1.2"
-            android:text="• In any app, tap Share → Grab.\n• Want just the sound? Share → “Grab MP3” saves it to Music.\n• Want a GIF for X? Share → “Grab GIF”. Tap it in Recent, then Share → X.\n• Or copy a link, pull down Quick Settings and tap the “Grab copied link” or “Grab copied audio” tile (add them once via the pencil icon).\n• Or select a link in any text and choose Grab from the menu." />
+            android:text="• In any app, tap Share, then Grab.\n• Want just the sound? Share, then “Grab MP3” saves it to Music.\n• Want a GIF for X? Share, then “Grab GIF”. Tap it in Recent, then Share to X.\n• Or copy a link, pull down Quick Settings and tap the “Grab copied link” or “Grab copied audio” tile (add them once via the pencil icon).\n• Or select a link in any text and choose Grab from the menu." />
 
         <TextView
             android:layout_width="wrap_content"
