@@ -5,6 +5,11 @@
         <item name="colorSecondary">@color/grab_accent</item>
     </style>
 
+    <style name="ShapeAppearance.Grab.Thumb" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
     <style name="Theme.Grab.Invisible">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

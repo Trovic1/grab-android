@@ -2,14 +2,19 @@ package com.trovic.grab
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
 
 /**
  * Invisible screen that flashes for a split second:
  *  - Share → Grab from any app
  *  - "Grab" in the text-selection menu
  *  - the Quick Settings tile (reads the clipboard; Android only allows that while an app is on screen)
+ * With "Ask for a name when I share" on, it shows a small Save-as box first.
  */
 class GrabActivity : AppCompatActivity() {
 
@@ -20,11 +25,16 @@ class GrabActivity : AppCompatActivity() {
 
     private var handled = false
 
-    /** "Grab MP3" in the share menu is an alias of this screen; the audio tile passes EXTRA_MODE. */
+    /** "Grab MP3" / "Grab GIF" in the share menu are aliases of this screen; the audio tile passes EXTRA_MODE. */
     private val mode: String
-        get() = if (intent?.getStringExtra(EXTRA_MODE) == Mode.AUDIO ||
-            intent?.component?.className?.endsWith(".GrabAudio") == true
-        ) Mode.AUDIO else Mode.VIDEO
+        get() {
+            val alias = intent?.component?.className.orEmpty()
+            return when {
+                intent?.getStringExtra(EXTRA_MODE) == Mode.AUDIO || alias.endsWith(".GrabAudio") -> Mode.AUDIO
+                intent?.getStringExtra(EXTRA_MODE) == Mode.GIF || alias.endsWith(".GrabGif") -> Mode.GIF
+                else -> Mode.VIDEO
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,21 +59,49 @@ class GrabActivity : AppCompatActivity() {
         handled = true
         val url = Links.find(text)
         if (url == null) {
-            Toast.makeText(this, "No link found", Toast.LENGTH_SHORT).show()
-        } else when (Links.gate(this, url)) {
-            LinkFilter.Verdict.NOT_MEDIA ->
-                Toast.makeText(this, "Skipped — that link isn't a video or audio post", Toast.LENGTH_LONG).show()
-            LinkFilter.Verdict.UNKNOWN -> {
-                Links.enqueue(this, url, mode, checkFirst = true)
-                Toast.makeText(this, "Checking ${Links.short(url)}…", Toast.LENGTH_SHORT).show()
-            }
-            LinkFilter.Verdict.MEDIA -> {
-                val m = mode
-                Links.enqueue(this, url, m)
-                val what = if (m == Mode.AUDIO) "Grabbing MP3 from" else "Grabbing"
-                Toast.makeText(this, "$what ${Links.short(url)}", Toast.LENGTH_SHORT).show()
-            }
+            toast("No link found"); finish(); return
+        }
+        if (!Links.isOnline(this)) {
+            toast("No internet. Connect and try again."); finish(); return
+        }
+        val verdict = Links.gate(this, url)
+        if (verdict == LinkFilter.Verdict.NOT_MEDIA) {
+            Toast.makeText(this, "Skipped — that link isn't a video or audio post", Toast.LENGTH_LONG).show()
+            finish(); return
+        }
+        // Only ask when it came from Share / the text menu (the tile is meant to be instant).
+        if (Prefs.askName(this) && intent?.action != ACTION_CLIPBOARD) askName(url, verdict) else go(url, verdict, null)
+    }
+
+    private fun askName(url: String, verdict: LinkFilter.Verdict) {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_name, null)
+        val input = view.findViewById<TextInputEditText>(R.id.nameInput)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(when (mode) { Mode.AUDIO -> "Save MP3 as"; Mode.GIF -> "Save GIF as"; else -> "Save as" })
+            .setView(view)
+            .setPositiveButton("Save") { _, _ -> go(url, verdict, Links.cleanName(input.text)) }
+            .setNeutralButton("Skip name") { _, _ -> go(url, verdict, null) }
+            .setNegativeButton("Cancel") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .create()
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_DONE) { dialog.dismiss(); go(url, verdict, Links.cleanName(input.text)); true } else false
+        }
+        dialog.show()
+        input.requestFocus()
+    }
+
+    private fun go(url: String, verdict: LinkFilter.Verdict, name: String?) {
+        val m = mode
+        val ok = Links.enqueue(this, url, m, checkFirst = verdict == LinkFilter.Verdict.UNKNOWN, name = name)
+        val what = when (m) { Mode.AUDIO -> "Grabbing MP3 from"; Mode.GIF -> "Making a GIF from"; else -> "Grabbing" }
+        when {
+            !ok -> toast("No internet. Connect and try again.")
+            verdict == LinkFilter.Verdict.UNKNOWN -> toast("Checking ${Links.short(url)}…")
+            else -> toast("$what ${Links.short(url)}")
         }
         finish()
     }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }

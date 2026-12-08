@@ -29,7 +29,8 @@ object Gallery {
             }
     }
 
-    fun save(ctx: Context, file: File): Saved {
+    /** [wanted] is the name the user typed (no extension); null keeps Grab's own naming. */
+    fun save(ctx: Context, file: File, wanted: String? = null): Saved {
         val mime = mimeFor(file)
         val kind = when {
             mime.startsWith("video") -> Environment.DIRECTORY_MOVIES
@@ -37,8 +38,11 @@ object Gallery {
             else -> Environment.DIRECTORY_PICTURES
         }
         // Songs keep their title as the file name; videos/pictures get a unique Grab_ name.
-        val name = if (kind == Environment.DIRECTORY_MUSIC) file.name.replace('_', ' ')
-        else "Grab_" + System.currentTimeMillis() + "_" + file.name.takeLast(80)
+        val name = when {
+            wanted != null -> wanted + "." + file.extension.lowercase()
+            kind == Environment.DIRECTORY_MUSIC -> file.name.replace('_', ' ')
+            else -> "Grab_" + System.currentTimeMillis() + "_" + file.name.takeLast(80)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = when (kind) {
@@ -67,10 +71,12 @@ object Gallery {
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStoragePublicDirectory(kind), "Grab").apply { mkdirs() }
-            val out = File(dir, name)
+            var out = File(dir, name)
+            var n = 1
+            while (out.exists()) out = File(dir, name.substringBeforeLast('.') + " (${n++})." + name.substringAfterLast('.'))
             file.copyTo(out, overwrite = true)
             MediaScannerConnection.scanFile(ctx, arrayOf(out.path), arrayOf(mime), null)
-            return Saved(Uri.fromFile(out), mime, name)
+            return Saved(Uri.fromFile(out), mime, out.name)
         }
     }
 }

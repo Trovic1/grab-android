@@ -2,9 +2,9 @@ package com.trovic.grab
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.work.Constraints
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
@@ -32,13 +32,40 @@ object Links {
     fun gate(ctx: Context, url: String): LinkFilter.Verdict =
         if (!Prefs.mediaOnly(ctx)) LinkFilter.Verdict.MEDIA else LinkFilter.quick(url)
 
-    /** Queue a download in the background. Same link twice at once is ignored. */
-    fun enqueue(ctx: Context, url: String, mode: String = Mode.VIDEO, checkFirst: Boolean = false) {
+    const val NO_INTERNET = "No internet. Connect, then tap to retry."
+
+    fun isOnline(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** Letters, numbers, spaces and - _ . ( ) only, so the Gallery and every app accept it. */
+    fun cleanName(raw: CharSequence?): String? = raw?.toString()
+        ?.replace(Regex("""\.(mp4|mp3|gif|jpe?g|png|webp|mov|webm)$""", RegexOption.IGNORE_CASE), "")
+        ?.replace(Regex("""[\\/:*?"<>|#%&{}$!'@+`=\n\r\t]+"""), " ")
+        ?.replace(Regex("""\s+"""), " ")?.trim()?.take(80)
+        ?.ifEmpty { null }
+
+    /**
+     * Queue a download in the background. Same link twice at once is ignored.
+     * Returns false (and queues nothing) when the phone has no internet, so nothing sits on "Grabbing…".
+     */
+    fun enqueue(
+        ctx: Context, url: String, mode: String = Mode.VIDEO, checkFirst: Boolean = false, name: String? = null,
+    ): Boolean {
+        if (!isOnline(ctx)) {
+            History.put(ctx, History.Entry(
+                "offline:" + System.nanoTime(), url, "failed", NO_INTERNET, System.currentTimeMillis(), null, null, mode, name,
+            ))
+            Prefs.markHandled(ctx, url) // don't add it again every time Grab is opened
+            return false
+        }
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(
                 DownloadWorker.KEY_URL to url, DownloadWorker.KEY_MODE to mode, DownloadWorker.KEY_CHECK to checkFirst,
+                DownloadWorker.KEY_NAME to name,
             ))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag(DownloadWorker.TAG)
             .build()
@@ -46,11 +73,12 @@ object Links {
             ctx,
             History.Entry(
                 request.id.toString(), url, "queued", if (checkFirst) "Checking link…" else "Waiting…",
-                System.currentTimeMillis(), null, null, mode,
+                System.currentTimeMillis(), null, null, mode, name,
             ),
         )
         WorkManager.getInstance(ctx).enqueueUniqueWork("dl:$mode:$url", ExistingWorkPolicy.KEEP, request)
         Prefs.markHandled(ctx, url)
+        return true
     }
 
     fun short(url: String): String =

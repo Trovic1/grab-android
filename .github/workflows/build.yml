@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +47,9 @@ jobs:
           name: Grab-apk
           path: Grab.apk
 
+      # Only main updates the public download; other branches just check that it builds.
       - name: Publish as "latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

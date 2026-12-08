@@ -65,6 +65,20 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Third entry: "Grab GIF" turns the video into a GIF you can post on X. -->
+        <activity-alias
+            android:name=".GrabGif"
+            android:targetActivity=".GrabActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/share_gif_label">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".GrabAudioTileService"
             android:exported="true"
