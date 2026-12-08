@@ -65,10 +65,16 @@ object Downloader {
                 var files = runCatching { ytdlp(ctx, url, tmp, mode, processId, onProgress) }
                     .onFailure { firstError = it }.getOrDefault(emptyList())
 
-                if (files.isEmpty() && mode == Mode.VIDEO) {
-                    // Picture-only posts: grab the preview image instead (no sound to extract, so not for MP3).
+                if (files.isEmpty() && !audio) {
+                    // Picture-only posts and X GIF posts: fetch the media directly instead (not for MP3).
                     onProgress(null)
                     files = runCatching { Fallback.fetch(url, tmp) }.getOrDefault(emptyList())
+                    if (gif) {
+                        // Turn any video it found into a GIF; pictures stay as they are.
+                        files = files.map { f ->
+                            if (Gallery.mimeFor(f).startsWith("video")) toGif(f, processId) ?: f else f
+                        }
+                    }
                 }
                 if (files.isEmpty() && !updatedThisRun && Links.isOnline(ctx)) {
                     // Maybe the site changed: update yt-dlp once and try again.
@@ -94,6 +100,28 @@ object Downloader {
             }
         }
 
+    private val X_RE = Regex("""(^|[/.])(x|twitter|fxtwitter|vxtwitter|fixupx)\.com/""", RegexOption.IGNORE_CASE)
+
+    // Two-pass palette for clean colours; 480px at 15 fps, at most 30 s, keeps it under X's 15 MB GIF limit.
+    private const val GIF_ARGS =
+        "VideoConvertor+ffmpeg_o:-an -t 30 -vf \"fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];" +
+            "[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4\" -loop 0"
+
+    /** Converts a video already on the phone to a GIF (yt-dlp reading a local file, same settings as above). */
+    private fun toGif(video: File, processId: String): File? = runCatching {
+        val out = File(video.parentFile, "gif_" + System.nanoTime()).apply { mkdirs() }
+        val request = YoutubeDLRequest("file://" + video.absolutePath).apply {
+            addOption("--enable-file-urls")
+            addOption("-o", out.absolutePath + "/%(id)s.%(ext)s")
+            addOption("--recode-video", "gif")
+            addOption("--ppa", GIF_ARGS)
+        }
+        YoutubeDL.getInstance().execute(request, processId) { _, _, _ -> }
+        val gif = out.listFiles()?.firstOrNull { it.extension.equals("gif", true) && it.length() > 0 }
+        gif?.let { File(video.parentFile, video.nameWithoutExtension + ".gif").also { dst -> it.renameTo(dst) } }
+            ?.also { video.delete() }
+    }.getOrNull()
+
     private fun ytdlp(
         ctx: Context, url: String, dir: File, mode: String, processId: String, onProgress: (Int?) -> Unit,
     ): List<File> {
@@ -102,7 +130,9 @@ object Downloader {
         val request = YoutubeDLRequest(url).apply {
             addOption("--restrict-filenames")
             addOption("--no-mtime")
-            addOption("--no-playlist")
+            // X: with --no-playlist yt-dlp only looks at media #1 and rejects GIF posts ("is not a video").
+            // --yes-playlist makes it take every video/GIF in the post instead.
+            addOption(if (X_RE.containsMatchIn(url)) "--yes-playlist" else "--no-playlist")
             addOption("--retries", "3")
             // Give up on a dead connection instead of waiting forever.
             addOption("--socket-timeout", "15")
@@ -112,11 +142,7 @@ object Downloader {
                 addOption("-o", dir.absolutePath + "/%(extractor_key)s_%(id)s.%(ext)s")
                 addOption("-f", "bv*[height<=720][vcodec^=avc]/bv*[height<=720]/b[height<=720]/bv*/b")
                 addOption("--recode-video", "gif")
-                addOption(
-                    "--ppa",
-                    "VideoConvertor+ffmpeg_o:-an -t 30 -vf \"fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];" +
-                        "[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4\" -loop 0",
-                )
+                addOption("--ppa", GIF_ARGS)
             } else if (audio) {
                 // Best audio track, converted to a 320 kbps-class MP3 named after the video title.
                 addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
